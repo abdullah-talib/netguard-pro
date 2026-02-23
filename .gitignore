@@ -1,0 +1,48 @@
+# NetGuard Pro — .gitignore
+
+# Runtime generated files (sensitive — never commit)
+netguard_alerts.log
+netguard_fw_rules.json
+*.log
+
+# Audio recordings
+*.wav
+*.mp3
+*.ogg
+rec_*.wav
+recording_*.wav
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+.Python
+
+# Virtual environments
+venv/
+env/
+.env
+ENV/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Sensitive configs
+config.json
+secrets.json
+credentials.*
+
+# Temp files
+*.tmp
+*.temp
+/tmp/
