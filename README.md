@@ -176,7 +176,6 @@ netguard-pro/
 ├── netguard_pro.py          # Main tool (single file)
 ├── README.md                # This file
 ├── LICENSE                  # MIT License
-├── DOCS.md                  # Full documentation
 ├── .gitignore               # Git ignore rules
 └── netguard_alerts.log      # Generated at runtime (not committed)
 ```
