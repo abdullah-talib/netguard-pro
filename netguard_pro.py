@@ -8,7 +8,7 @@ LEGAL: Use ONLY on your own network and devices.
 
 import socket, threading, subprocess, json, os, sys, time
 import struct, argparse, datetime, collections, wave, re, hashlib
-import platform, signal
+import platform, signal, secrets
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 from concurrent.futures import ThreadPoolExecutor
@@ -32,7 +32,6 @@ LOCK              = threading.Lock()
 alerts            = []          # All alerts (IDS + threats)
 traffic_log       = []          # Live packet log
 scan_results      = []          # Port scan results
-audio_log         = []          # Audio recordings
 blocked_ips       = set()       # Auto-blocked IPs
 whitelist_ips     = {"127.0.0.1", "::1"}  # Never alert on these
 
@@ -565,7 +564,6 @@ def print_menu():
 |  {G}[1]{C}  Port Scanner + Service Detection                       |
 |  {G}[2]{C}  Live Traffic Monitor + Full IDS (needs sudo)          |
 |  {G}[3]{C}  WiFi Network Analyzer                                 |
-|  {G}[4]{C}  Audio Recorder + Analyzer     (your mic)              |
 |  {G}[5]{C}  IDS / Alert Summary Report                            |
 |  {G}[6]{C}  Web Dashboard                 (browser UI)            |
 |  {G}[7]{C}  Dashboard + Traffic Monitor   (all-in-one)            |
@@ -856,74 +854,6 @@ def wifi_analyzer():
         print(f"  {Y}    Try: sudo python3 netguard_pro.py then option 3{RST}")
 
 # ================================================================
-#  4. AUDIO RECORDER
-# ================================================================
-
-def audio_recorder(duration=10, output_file=None):
-    print(f"\n{C}[AUDIO]{RST} Recording YOUR microphone for {duration}s...")
-    print(f"{Y}  [!] Captures ONLY your own device mic.{RST}\n")
-
-    if not output_file:
-        output_file = f"rec_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.wav"
-
-    recorded = False
-    for cmd in [
-        ["arecord","-d",str(duration),"-f","cd","-t","wav",output_file],
-        ["ffmpeg","-f","alsa","-i","default","-t",str(duration),output_file,"-y"],
-    ]:
-        try:
-            r = subprocess.run(cmd, capture_output=True, timeout=duration+5)
-            if r.returncode == 0:
-                recorded = True
-                break
-        except (FileNotFoundError, subprocess.TimeoutExpired):
-            continue
-
-    if not recorded:
-        print(f"{R}[!] No recorder found. Install: sudo apt install alsa-utils{RST}")
-        return None
-
-    print(f"  {G}[+] Saved: {output_file}{RST}")
-
-    # Analyze WAV
-    try:
-        import array, math
-        with wave.open(output_file,"r") as wf:
-            frames  = wf.getnframes()
-            rate    = wf.getframerate()
-            ch      = wf.getnchannels()
-            sw      = wf.getsampwidth()
-            dur     = frames / float(rate)
-            raw     = wf.readframes(frames)
-
-        if sw == 2:
-            samples = array.array("h", raw)
-            rms     = (sum(s*s for s in samples) / len(samples)) ** 0.5
-        else:
-            rms = 0
-        db  = 20 * math.log10(rms + 1)
-        lvl = "Silent" if rms<100 else "Low" if rms<500 else "Normal Speech" if rms<2000 else "Loud"
-
-        print(f"\n  {C}--- Audio Analysis ---{RST}")
-        print(f"  Duration   : {dur:.1f}s")
-        print(f"  Sample Rate: {rate} Hz")
-        print(f"  Channels   : {ch} ({'Stereo' if ch==2 else 'Mono'})")
-        print(f"  Bit Depth  : {sw*8} bit")
-        print(f"  RMS Level  : {rms:.0f} ({db:.1f} dB)")
-        print(f"  Audio Level: {lvl}")
-
-        with LOCK:
-            audio_log.append({
-                "file":output_file,"duration":dur,"rate":rate,
-                "rms":rms,"db":db,"level":lvl,
-                "time":datetime.datetime.now().strftime("%H:%M:%S")
-            })
-    except Exception as e:
-        print(f"  {Y}[!] Analysis error: {e}{RST}")
-
-    return output_file
-
-# ================================================================
 #  IP BLOCK / UNBLOCK (using iptables)
 # ================================================================
 
@@ -1114,11 +1044,6 @@ button.gn:hover{background:var(--g);color:#000}
       <button class="gn" onclick="doWifi()">SCAN WIFI</button>
     </div>
     <div class="cg">
-      <span class="cl">Mic</span>
-      <input id="ad" value="5" style="width:45px"> <span style="font-size:.7rem">s</span>
-      <button class="gn" onclick="doAudio()">RECORD</button>
-    </div>
-    <div class="cg">
       <span class="cl">Block IP</span>
       <input id="bi" placeholder="192.168.1.x" style="width:120px">
       <button class="rd" onclick="doBlock()">BLOCK</button>
@@ -1152,14 +1077,13 @@ button.gn:hover{background:var(--g);color:#000}
       <div class="pb" id="wp"><div class="nd">Click SCAN WIFI</div></div>
     </div>
 
-    <div class="panel fw">
-      <div class="ph"><span class="pt">Audio Analyzer — Your Mic Only</span><span class="badge bg">OWN DEVICE</span></div>
-      <div class="pb" id="auP"><div class="nd">Click RECORD to use your microphone</div></div>
-    </div>
   </div>
 </div>
 
 <script>
+const NG_TOKEN='__NG_TOKEN__';
+const _ngFetch=window.fetch.bind(window);
+window.fetch=(u,o={})=>{o.headers=Object.assign({},o.headers,{'X-NG-Token':NG_TOKEN});return _ngFetch(u,o);};
 setInterval(()=>document.getElementById('clk').textContent=new Date().toLocaleTimeString('en-GB'),1000);
 
 async function fetchState(){
@@ -1208,27 +1132,6 @@ async function fetchState(){
         }).join('')+'</tbody></table>';
     }
 
-    // Audio
-    const auP=document.getElementById('auP');
-    if(d.audio_log.length>0){
-      auP.innerHTML=d.audio_log.slice(-3).reverse().map(a=>{
-        const pct=Math.min(100,(a.rms/3000)*100);
-        return `<div style="margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid var(--border)">
-          <div style="display:flex;justify-content:space-between;margin-bottom:5px">
-            <span style="color:var(--w);font-size:.78rem">${a.file}</span>
-            <span style="font-size:.68rem">${a.time}</span>
-          </div>
-          <div style="display:flex;gap:16px;font-size:.7rem;margin-bottom:7px">
-            <span>Duration:<span style="color:var(--accent)"> ${a.duration.toFixed(1)}s</span></span>
-            <span>Rate:<span style="color:var(--accent)"> ${a.rate}Hz</span></span>
-            <span>Level:<span style="color:var(--g)"> ${a.level}</span></span>
-            <span>dB:<span style="color:var(--accent)"> ${a.db.toFixed(1)}</span></span>
-          </div>
-          <div style="height:5px;background:var(--border);border-radius:3px">
-            <div style="height:100%;width:${pct}%;background:linear-gradient(90deg,var(--g),var(--accent));border-radius:3px"></div>
-          </div></div>`;
-      }).join('');
-    }
   }catch(e){}
 }
 
@@ -1260,18 +1163,6 @@ async function doWifi(){
   }catch(e){document.getElementById('wp').innerHTML='<div class="nd">Scan failed</div>';}
 }
 
-async function doAudio(){
-  const dur=document.getElementById('ad').value||5;
-  document.getElementById('auP').innerHTML='<div class="nd sk">Recording for '+dur+'s from your microphone...</div>';
-  try{
-    const d=await(await fetch(`/api/audio?duration=${dur}`)).json();
-    document.getElementById('auP').innerHTML=d.success
-      ?'<div class="nd" style="color:var(--g)">Recorded: '+d.file+' — refreshing...</div>'
-      :'<div class="nd" style="color:var(--r)">'+(d.error||'Failed')+'</div>';
-    setTimeout(fetchState,1500);
-  }catch(e){}
-}
-
 async function doBlock(){
   const ip=document.getElementById('bi').value.trim();
   if(!ip){alert('Enter IP to block');return;}
@@ -1297,8 +1188,19 @@ class Handler(BaseHTTPRequestHandler):
         p  = urlparse(self.path)
         qs = parse_qs(p.query)
 
+        # Block DNS-rebinding: only answer to the expected Host when bound to loopback
+        if DASH_HOST in ("127.0.0.1", "localhost"):
+            host_hdr = (self.headers.get("Host") or "").split(":")[0]
+            if host_hdr not in ("127.0.0.1", "localhost"):
+                self.send_response(403); self.end_headers(); return
+
+        # Every API call must carry the per-session token (stops CSRF from other sites)
+        if p.path.startswith("/api/") and not secrets.compare_digest(
+                self.headers.get("X-NG-Token", ""), DASH_TOKEN):
+            self.send_response(403); self.end_headers(); return
+
         if p.path in ("/", "/dashboard"):
-            self._html(DASHBOARD_HTML)
+            self._html(DASHBOARD_HTML.replace("__NG_TOKEN__", DASH_TOKEN))
 
         elif p.path == "/api/state":
             self._json({
@@ -1306,7 +1208,6 @@ class Handler(BaseHTTPRequestHandler):
                 "alerts"      : alerts[-60:],
                 "traffic_log" : traffic_log[-60:],
                 "scan_results": scan_results,
-                "audio_log"   : audio_log,
                 "blocked_ips" : list(blocked_ips),
             })
 
@@ -1321,17 +1222,6 @@ class Handler(BaseHTTPRequestHandler):
         elif p.path == "/api/wifi":
             nets = self._wifi_json()
             self._json({"networks":nets})
-
-        elif p.path == "/api/audio":
-            dur = int(qs.get("duration",[5])[0])
-            def _rec():
-                audio_recorder(dur)
-            t = threading.Thread(target=_rec, daemon=True)
-            t.start(); t.join()
-            if audio_log:
-                self._json({"success":True,"file":audio_log[-1]["file"]})
-            else:
-                self._json({"success":False,"error":"Install alsa-utils: sudo apt install alsa-utils"})
 
         elif p.path == "/api/block":
             ip = qs.get("ip",[""])[0]
@@ -1385,8 +1275,11 @@ class Handler(BaseHTTPRequestHandler):
         except: pass
         return networks
 
+DASH_TOKEN = secrets.token_urlsafe(24)
+DASH_HOST  = os.environ.get("NETGUARD_HOST", "127.0.0.1")   # set to 0.0.0.0 only on a trusted network
+
 def start_dashboard(port=8080):
-    server = HTTPServer(("0.0.0.0", port), Handler)
+    server = HTTPServer((DASH_HOST, port), Handler)
     print(f"\n{G}[DASHBOARD]{RST} Running at:")
     print(f"  {C}http://localhost:{port}{RST}")
     print(f"  {C}http://127.0.0.1:{port}{RST}")
@@ -1414,12 +1307,6 @@ def menu_monitor():
     iface   = input(f"  Interface   [{G}auto{RST}]: ").strip() or None
     verbose = input(f"  Verbose?    [{G}n{RST}] (y/n): ").strip().lower() == "y"
     traffic_monitor(iface, verbose)
-
-def menu_audio():
-    print(f"\n{C}--- AUDIO RECORDER ---{RST}")
-    dur = input(f"  Duration    [{G}10{RST}] seconds: ").strip()
-    out = input(f"  Output file [{G}auto{RST}]: ").strip() or None
-    audio_recorder(int(dur) if dur.isdigit() else 10, out)
 
 def menu_dashboard():
     print(f"\n{C}--- WEB DASHBOARD ---{RST}")
@@ -1925,7 +1812,6 @@ def interactive_menu():
         if   choice == "1": menu_scan()
         elif choice == "2": menu_monitor()
         elif choice == "3": wifi_analyzer()
-        elif choice == "4": menu_audio()
         elif choice == "5": show_alert_summary()
         elif choice == "6": menu_dashboard()
         elif choice == "7": menu_dashboard_full()
@@ -1959,7 +1845,6 @@ def main():
         s = sub.add_parser("scan");    s.add_argument("host",nargs="?",default="127.0.0.1"); s.add_argument("start",nargs="?",type=int,default=1); s.add_argument("end",nargs="?",type=int,default=1024)
         m = sub.add_parser("monitor"); m.add_argument("-i","--interface",default=None);       m.add_argument("-v","--verbose",action="store_true")
         sub.add_parser("wifi")
-        a = sub.add_parser("audio");   a.add_argument("-d","--duration",type=int,default=10); a.add_argument("-o","--output",default=None)
         sub.add_parser("ids")
         sub.add_parser("processes")
         sub.add_parser("connections")
@@ -1972,7 +1857,6 @@ def main():
         if   args.cmd == "scan"       : port_scanner(args.host, args.start, args.end)
         elif args.cmd == "monitor"    : traffic_monitor(args.interface, args.verbose)
         elif args.cmd == "wifi"       : wifi_analyzer()
-        elif args.cmd == "audio"      : audio_recorder(args.duration, args.output)
         elif args.cmd == "ids"        : show_alert_summary()
         elif args.cmd == "processes"  : check_suspicious_processes()
         elif args.cmd == "connections": check_open_connections()
