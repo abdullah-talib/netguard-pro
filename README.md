@@ -44,7 +44,6 @@ Built as a **learning project** to understand how network attacks work, how fire
 
 ### Additional Tools
 - WiFi network analyzer
-- Microphone recorder + audio analysis (your own device)
 - Suspicious process scanner
 - File hash scanner (MD5/SHA1/SHA256 with malware signature check)
 - IP block/unblock via iptables
@@ -63,7 +62,6 @@ Built as a **learning project** to understand how network attacks work, how fire
 |  [1]  Port Scanner + Service Detection                       |
 |  [2]  Live Traffic Monitor + Full IDS (needs sudo)          |
 |  [3]  WiFi Network Analyzer                                  |
-|  [4]  Audio Recorder + Analyzer     (your mic)               |
 |  [5]  IDS / Alert Summary Report                             |
 |  [6]  Web Dashboard                 (browser UI)             |
 |  [7]  Dashboard + Traffic Monitor   (all-in-one)             |
@@ -95,7 +93,7 @@ git clone https://github.com/abdullah-talib/netguard-pro.git
 cd netguard-pro
 
 # Install dependencies
-sudo apt install -y python3 alsa-utils iptables network-manager
+sudo apt install -y python3 iptables network-manager
 
 # Run (interactive menu)
 sudo python3 netguard_pro.py
@@ -110,7 +108,7 @@ sudo python3 netguard_pro.py scan 192.168.1.1 1 1024
 # Live traffic monitor + IDS
 sudo python3 netguard_pro.py monitor -i eth0 -v
 
-# Web dashboard
+# Web dashboard (listens on 127.0.0.1 only)
 python3 netguard_pro.py dashboard -p 8080
 # Open: http://localhost:8080
 
@@ -153,18 +151,21 @@ Each scenario shows packets passing through your firewall rules in real time, wi
 
 ## Detected Threats
 
-| Alert Type | Severity | Description |
-|------------|----------|-------------|
-| PORT_SCAN_DETECTED | HIGH | 8+ ports probed in 10s |
-| DDOS_FLOOD | CRITICAL | 100+ packets in 5s |
-| BRUTE_FORCE | CRITICAL | Repeated auth attempts |
-| MALWARE_PORT | HIGH | Connection to C2 port |
-| PAYLOAD_SIGNATURE | HIGH | SQLi, shellcode, XSS found |
-| SUSPICIOUS_DNS | MEDIUM | C2 or phishing domain |
-| NULL_SCAN / XMAS_SCAN | HIGH | Stealth recon detected |
-| ICMP_FLOOD | HIGH | Ping flood / Smurf attack |
-| SUSPICIOUS_PROCESS | HIGH | Attack tool running locally |
-| MALWARE_DETECTED | CRITICAL | File matches known hash |
+| Alert Type | Severity | Description | MITRE ATT&CK |
+|------------|----------|-------------|--------------|
+| PORT_SCAN_DETECTED | HIGH | 8+ ports probed in 10s | T1046 Network Service Discovery |
+| DDOS_FLOOD | CRITICAL | 100+ packets in 5s | T1498 Network Denial of Service |
+| BRUTE_FORCE | CRITICAL | Repeated auth attempts | T1110 Brute Force |
+| MALWARE_PORT | HIGH | Connection to C2 port | T1571 Non-Standard Port |
+| PAYLOAD_SIGNATURE | HIGH | SQLi, shellcode, XSS found | T1190 Exploit Public-Facing Application |
+| SUSPICIOUS_DNS | MEDIUM | C2 or phishing domain | T1071.004 Application Layer Protocol: DNS |
+| NULL_SCAN / XMAS_SCAN | HIGH | Stealth recon detected | T1046 Network Service Discovery |
+| ICMP_FLOOD | HIGH | Ping flood / Smurf attack | T1498 Network Denial of Service |
+| SUSPICIOUS_PROCESS | HIGH | Attack tool running locally | n/a (host check) |
+| MALWARE_DETECTED | CRITICAL | File matches known hash | n/a (hash match) |
+
+### Dashboard security
+The web dashboard binds to `127.0.0.1` by default. Every API call needs a random per-session token that is only embedded in the dashboard page, and requests with an unexpected `Host` header are rejected. This blocks other machines on the network, cross-site request forgery from other websites, and DNS-rebinding attacks. To expose it on a trusted lab network, set `NETGUARD_HOST=0.0.0.0`.
 
 ---
 
@@ -186,13 +187,13 @@ netguard-pro/
 
 This project demonstrates practical knowledge of:
 
-- **Python networking** — raw sockets, packet parsing, struct
-- **Multi-threading** — concurrent port scanning, background monitor
-- **Network protocols** — TCP/IP, UDP, ICMP, DNS, HTTP
-- **Linux networking** — iptables, ss, nmcli, iwlist
-- **Web development** — HTTP server, REST API, real-time dashboard
-- **Security concepts** — IDS, firewall rules, attack signatures
-- **Threat detection** — behavioral analysis, signature matching
+- **Python networking:** raw sockets, packet parsing, struct
+- **Multi-threading:** concurrent port scanning, background monitor
+- **Network protocols:** TCP/IP, UDP, ICMP, DNS, HTTP
+- **Linux networking:** iptables, ss, nmcli, iwlist
+- **Web development:** HTTP server, REST API, real-time dashboard
+- **Security concepts:** IDS, firewall rules, attack signatures
+- **Threat detection:** behavioral analysis, signature matching
 
 ---
 
@@ -215,7 +216,7 @@ This project demonstrates practical knowledge of:
 ## Author
 
 **Abdullah Bin Talib**
-Cybersecurity Enthusiast | Python Developer
+BS Digital Forensics & Cyber Security graduate
 
 - GitHub: [@abdullah-talib](https://github.com/abdullah-talib)
 
@@ -223,7 +224,7 @@ Cybersecurity Enthusiast | Python Developer
 
 ## License
 
-MIT License — see [LICENSE](LICENSE) file for details.
+MIT License. See [LICENSE](LICENSE) for details.
 
 Additional clause: This software must not be used for unauthorized access to computer systems.
 
